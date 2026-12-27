@@ -1,0 +1,7 @@
+node_modules/
+data/
+.env
+# exported wallet keys must never be committed
+*.csv
+.env.*
+*.log

@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Murmur</title>
+  <link rel="icon" type="image/svg+xml" href="logo.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside>
+    <div class="brand"><img src="logo.svg" alt="">Murmur</div>
+    <nav aria-label="Pages">
+      <button class="nav-item" id="tab-wallets" data-page="wallets"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h12.500v9.500H3z"/><path d="M12 10.200h3.500"/></svg><span>Wallets</span></button>
+      <button class="nav-item" id="tab-buy" data-page="buy"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.500v13M4.500 11l5.500 5.500 5.500-5.500"/></svg><span>Buy</span></button>
+      <button class="nav-item" id="tab-sell" data-page="sell"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16.500v-13M4.500 9 10 3.500 15.500 9"/></svg><span>Sell</span></button>
+      <button class="nav-item" id="tab-fund" data-page="fund"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h5M8 10l7-5.500M8 10h8M8 10l7 5.500"/></svg><span>Distribute</span></button>
+      <button class="nav-item" id="tab-sweep" data-page="sweep"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M17 10h-5M12 10 5 4.500M12 10H4M12 10l-7 5.500"/></svg><span>Sweep</span></button>
+      <button class="nav-item" id="tab-move" data-page="move"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 7h13M12.500 3.500 16 7l-3.500 3.500M17 13.500H4"/></svg><span>New wallets</span></button>
+      <button class="nav-item" id="tab-bridge" data-page="bridge"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.500 14.500v-2a7.500 7.500 0 0 1 15 0v2M2.500 10.500h15M7 6v8.500M13 6v8.500"/></svg><span>Bridge</span></button>
+      <button class="nav-item" id="tab-activity" data-page="activity"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 5h12M4 10h12M4 15h7"/></svg><span>Activity</span><span class="badge" id="activity-badge" hidden></span></button>
+    </nav>
+    <div class="side-foot">
+      <label class="setting">Network <select id="chain-select"></select></label>
+      <label class="setting" id="priority-label" title="Extra tip. Higher priority fees get transactions included sooner."><span>Priority fee <small id="priority-unit">gwei</small></span> <input id="priority" type="number" min="0" step="0.1" value="0"></label>
+      <button class="nav-item" id="btn-settings"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.500"/><path d="M10 2.500v3M10 14.500v3M2.500 10h3M14.500 10h3M4.700 4.700l2.100 2.100M13.200 13.200l2.100 2.100M15.300 4.700l-2.100 2.100M6.800 13.200l-2.100 2.100"/></svg><span>RPC settings</span></button>
+      <button class="nav-item" id="btn-lock"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.500 9h11v7.500h-11zM7 9V6.500a3 3 0 0 1 6 0V9"/></svg><span>Lock</span></button>
+      <div class="chain" id="chain">connecting…</div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="content">
+      <section id="pane-wallets" data-on="wallets" hidden>
+        <h1>Wallets</h1>
+        <p class="lead">View and manage your wallets on this network.</p>
+      </section>
+      <section id="pane-buy" data-on="buy" hidden>
+        <h1>Buy</h1>
+        <p class="lead">Buy a token with every selected wallet.</p>
+      </section>
+      <section id="pane-sell" data-on="sell" hidden>
+        <h1>Sell</h1>
+        <p class="lead">Sell a token from every selected wallet.</p>
+      </section>
+
+      <section id="token-section" data-on="buy sell" hidden>
+        <div class="form">
+          <div class="field grow"><label for="token-address">Token</label><input id="token-address" placeholder="Token address" spellcheck="false"></div>
+          <button id="btn-load-token">Load</button>
+        </div>
+        <div id="token-info" hidden>
+          <div class="form">
+            <div class="field grow"><label for="route"><strong id="token-symbol"></strong> <span id="token-name"></span></label><select id="route"></select></div>
+          </div>
+          <p class="hint" id="route-price"></p>
+          <p class="hint warn" id="route-warn" hidden></p>
+        </div>
+      </section>
+
+      <section data-on="buy" hidden>
+        <div class="form">
+          <div class="field"><label for="buy-amount">Amount</label><div class="joined"><input id="buy-amount" type="number" min="0" step="0.01" placeholder="0.1"><select id="buy-mode" aria-label="Amount type"><option value="fixed" id="opt-fixed">HYPE per wallet</option><option value="percent" id="opt-percent">% of each wallet's HYPE</option></select></div></div>
+          <div class="pills" id="buy-presets"><button data-pct="25">25%</button><button data-pct="50">50%</button><button data-pct="75">75%</button><button data-pct="100">100%</button></div>
+          <div class="field narrow"><label for="buy-slippage">Slippage %</label><input id="buy-slippage" type="number" min="0.1" max="100" step="0.5" value="5"></div>
+          <button id="btn-buy" class="go buy-btn">Buy</button>
+        </div>
+        <p class="hint" id="buy-total"></p>
+      </section>
+      <section data-on="sell" hidden>
+        <div class="form">
+          <div class="field narrow"><label for="sell-percent">% of balance</label><input id="sell-percent" type="number" min="1" max="100" step="1" value="100"></div>
+          <div class="pills" id="sell-presets"><button data-pct="25">25%</button><button data-pct="50">50%</button><button data-pct="75">75%</button><button data-pct="100">100%</button></div>
+          <div class="field narrow"><label for="sell-slippage">Slippage %</label><input id="sell-slippage" type="number" min="0.1" max="100" step="0.5" value="5"></div>
+          <button id="btn-sell" class="go sell-btn">Sell</button>
+        </div>
+      </section>
+
+      <section id="pane-fund" data-on="fund" hidden>
+        <h1>Distribute</h1>
+        <p class="lead">One wallet pays the same amount of <span class="native">HYPE</span> to every selected wallet.</p>
+        <div class="form">
+          <div class="field "><label for="fund-from">Pay from</label><select id="fund-from"></select></div>
+          <div class="field "><label for="fund-amount">Amount each</label><input id="fund-amount" type="number" min="0" step="0.01" placeholder="HYPE each"></div>
+          <button id="btn-fund" class="go">Distribute</button>
+        </div>
+      </section>
+      <section id="pane-sweep" data-on="sweep" hidden>
+        <h1>Sweep</h1>
+        <p class="lead">Send all <span class="native">HYPE</span> from the selected wallets to one address.</p>
+        <div class="form">
+          <div class="field grow"><label for="sweep-to">Send to</label><input id="sweep-to" placeholder="Destination address" spellcheck="false"></div>
+          <button id="btn-sweep" class="go">Sweep</button>
+        </div>
+      </section>
+      <section id="pane-move" data-on="move" hidden>
+        <h1>New wallets</h1>
+        <p class="lead">Give each selected wallet its own new wallet. Tokens move first, then all <span class="native">HYPE</span>. You review every pair before anything is sent.</p>
+        <div class="form">
+          <button id="btn-move" class="go">Move</button>
+        </div>
+      </section>
+      <section id="pane-bridge" data-on="bridge" hidden>
+        <h1>Bridge</h1>
+        <p class="lead">Bring ETH to Ink. Each selected wallet bridges to itself.</p>
+        <div class="form">
+          <div class="field "><label for="bridge-source">From</label><select id="bridge-source"></select></div>
+          <div class="field "><label for="bridge-amount">ETH each</label><input id="bridge-amount" type="number" min="0" step="0.001" placeholder="Empty = everything" title="Empty bridges each wallet's whole balance, minus a little ETH kept for gas"></div>
+          <button id="btn-bridge" class="go">Bridge</button>
+        </div>
+        <p class="hint" id="bridge-info"></p>
+      </section>
+
+      <section class="wallets" data-on="wallets buy sell fund sweep move bridge" hidden>
+        <div class="toolbar">
+          <div class="pills" role="group" aria-label="Select wallets">
+            <button id="pick-all">All</button>
+            <button id="pick-funded" title="Wallets that hold the native coin or the loaded token">With balance</button>
+            <button id="pick-none">None</button>
+          </div>
+          <input id="wallet-filter" type="search" list="label-groups" placeholder="Search labels" aria-label="Filter wallets by label" title="Shows wallets whose label contains this text. Separate several with commas. Remembered for each chain." autocomplete="off" spellcheck="false">
+          <datalist id="label-groups"></datalist>
+          <span class="spacer"></span>
+          <button id="btn-refresh" title="Refresh balances">Refresh</button>
+          <button id="btn-import" data-on="wallets">Import keys</button>
+          <button id="btn-generate" class="primary" data-on="wallets">Generate wallets</button>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr id="wallet-head">
+                  <th><input type="checkbox" id="check-all" aria-label="Select all"></th>
+                  <th>Label <span id="wallet-count"></span></th><th>Address</th><th class="num native">HYPE</th><th class="num" id="th-token">Token</th>
+                </tr>
+              </thead>
+              <tbody id="wallet-rows"></tbody>
+              <tfoot><tr id="wallet-foot"><td></td><td colspan="2" id="sel-count"></td><td class="num" id="sum-hype"></td><td class="num" id="sum-token"></td></tr></tfoot>
+            </table>
+            <p class="empty" id="wallets-empty" hidden>No wallets yet. Generate a batch or import private keys.</p>
+          </div>
+        </div>
+        <div class="toolbar manage" data-on="wallets">
+          <span class="muted">With selected</span>
+          <button id="btn-label" title="Give the selected wallets a common label">Rename</button>
+          <button id="btn-addresses" title="Public addresses of the selected wallets, no private keys">Export addresses</button>
+          <button id="btn-export">Export keys</button>
+          <button id="btn-remove" class="danger">Remove</button>
+        </div>
+      </section>
+
+      <section id="pane-activity" data-on="activity" hidden>
+        <h1>Activity</h1>
+        <p class="lead">Transactions sent since you opened this page.</p>
+      </section>
+      <section data-on="activity" hidden>
+        <div class="toolbar"><span class="spacer"></span><button id="btn-clear-log">Clear</button></div>
+        <div class="card"><div id="log"><p class="empty">Transactions will appear here.</p></div></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- lock screen -->
+  <div id="lock-screen" hidden>
+    <form class="card lock-card" id="lock-form">
+      <h1 class="brand"><img src="logo.svg" alt="">Murmur</h1>
+      <p class="muted" id="lock-text"></p>
+      <input id="lock-password" type="password" placeholder="Vault password" autocomplete="current-password" required minlength="8">
+      <input id="lock-password2" type="password" placeholder="Repeat password" autocomplete="new-password" hidden>
+      <button class="primary" id="lock-submit">Unlock</button>
+      <p class="error" id="lock-error"></p>
+    </form>
+  </div>
+
+  <dialog id="dlg-generate">
+    <form method="dialog">
+      <h3>Generate wallets</h3>
+      <div class="field"><label for="gen-count">How many (1–100)</label><input id="gen-count" type="number" min="1" max="100" value="10"></div>
+      <div class="field"><label for="gen-prefix">Label prefix</label><input id="gen-prefix" value="W" maxlength="12"></div>
+      <p class="muted small">Keys are created on this machine and stored encrypted in the vault. Export a backup after generating — if the vault file or password is lost, the funds are gone.</p>
+      <div class="row end"><button value="cancel" class="ghost">Cancel</button><button value="ok" class="primary">Generate</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-label">
+    <form method="dialog">
+      <h3>Label selected wallets</h3>
+      <div class="field"><label for="label-prefix">Label prefix</label><input id="label-prefix" maxlength="18" placeholder="e.g. BNB-"></div>
+      <p class="muted small" id="label-hint"></p>
+      <div class="row end"><button type="button" id="label-cancel" class="ghost">Cancel</button><button value="ok" class="primary">Apply</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-import">
+    <form method="dialog">
+      <h3>Import private keys</h3>
+      <textarea id="import-keys" rows="7" class="mono" placeholder="One private key per line" spellcheck="false" autocomplete="off"></textarea>
+      <div class="row end"><button value="cancel" class="ghost">Cancel</button><button value="ok" class="primary">Import</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-export">
+    <form method="dialog">
+      <h3>Export private keys</h3>
+      <p class="muted small" id="export-hint"></p>
+      <div id="export-ask">
+        <input id="export-password" type="password" placeholder="Vault password" autocomplete="current-password">
+        <p class="error" id="export-error"></p>
+        <div class="row end"><button value="cancel" class="ghost">Cancel</button><button type="button" id="export-reveal" class="primary">Reveal keys</button></div>
+      </div>
+      <div id="export-result" hidden>
+        <textarea id="export-out" rows="9" class="mono" readonly></textarea>
+        <p class="warn">Anyone with these keys controls the funds. Don't paste them into websites or chats.</p>
+        <div class="row end">
+          <button type="button" id="export-copy">Copy</button>
+          <button type="button" id="export-download">Download .csv</button>
+          <button value="cancel" class="primary">Done</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-addresses">
+    <form method="dialog">
+      <h3>Export public addresses</h3>
+      <p class="muted small" id="addresses-hint"></p>
+      <textarea id="addresses-out" rows="9" class="mono" readonly aria-label="Public addresses"></textarea>
+      <label class="inline"><input type="checkbox" id="addresses-labels"> Include labels</label>
+      <div class="row end">
+        <button type="button" id="addresses-copy">Copy</button>
+        <button type="button" id="addresses-download">Download</button>
+        <button value="cancel" class="primary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-move">
+    <form method="dialog">
+      <h3>Move to new wallets</h3>
+      <div id="move-ask">
+        <p class="muted small" id="move-hint"></p>
+        <div class="field">
+          <label for="move-tokens">Tokens to move, one contract address per line</label>
+          <textarea id="move-tokens" rows="4" class="mono" placeholder="0x…" spellcheck="false" autocomplete="off"></textarea>
+        </div>
+        <div class="field"><label for="move-prefix">Label prefix for the new wallets</label><input id="move-prefix" value="New-" maxlength="12"></div>
+        <p class="error" id="move-error"></p>
+        <div class="row end"><button type="button" class="ghost" id="move-cancel">Cancel</button><button type="button" id="move-prepare" class="primary">Create wallets and review</button></div>
+      </div>
+      <div id="move-review" hidden>
+        <textarea id="move-pairs" rows="10" class="mono" readonly wrap="off" aria-label="Which wallet moves where"></textarea>
+        <p class="warn" id="move-warn"></p>
+        <div class="backup">
+          <h4>Back up the new wallets first</h4>
+          <p class="muted small">Nothing has been sent yet. The new keys exist only in this vault. The file is not encrypted: keep it offline, anyone who opens it can take the funds.</p>
+          <div class="row">
+            <input id="move-password" class="grow" type="password" placeholder="Vault password" aria-label="Vault password" autocomplete="current-password">
+            <button type="button" id="move-backup">Download backup</button>
+          </div>
+          <p class="small" id="move-backup-note" role="status"></p>
+          <label class="inline"><input type="checkbox" id="move-saved"> I have saved a backup of these new wallets</label>
+        </div>
+        <div class="row end"><button value="cancel" class="ghost">Cancel</button><button value="ok" class="primary" id="move-go" disabled>Move everything</button></div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-settings">
+    <form method="dialog">
+      <h3>RPC endpoint</h3>
+      <div class="field">
+        <label for="rpc-url" id="rpc-label">RPC URL</label>
+        <input id="rpc-url" class="mono" placeholder="https://… (leave empty for the public RPC)" spellcheck="false">
+      </div>
+      <p class="muted small">The public RPC is shared and rate-limited. A private endpoint makes multi-wallet batches faster and more reliable. Each chain has its own setting. Saved on this machine only.</p>
+      <p class="error" id="rpc-error"></p>
+      <div class="row end"><button value="cancel" class="ghost">Cancel</button><button type="button" id="rpc-save" class="primary">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm">
+    <form method="dialog">
+      <h3 id="confirm-title"></h3>
+      <p id="confirm-text"></p>
+      <div class="row end"><button value="cancel" class="ghost">Cancel</button><button value="ok" class="primary" id="confirm-ok">Confirm</button></div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
