@@ -102,9 +102,11 @@
       </section>
       <section id="pane-bridge" data-on="bridge" hidden>
         <h1>Bridge</h1>
-        <p class="lead">Bring ETH to Ink. Each selected wallet bridges to itself.</p>
+        <p class="lead" id="bridge-lead"></p>
         <div class="form">
           <div class="field "><label for="bridge-source">From</label><select id="bridge-source"></select></div>
+          <div class="field "><label for="bridge-dest">To</label><select id="bridge-dest"></select></div>
+          <div class="field " id="bridge-recipient-field" hidden><label for="bridge-recipient">Solana wallet</label><select id="bridge-recipient"></select></div>
           <div class="field "><label for="bridge-amount">ETH each</label><input id="bridge-amount" type="number" min="0" step="0.001" placeholder="Empty = everything" title="Empty bridges each wallet's whole balance, minus a little ETH kept for gas"></div>
           <button id="btn-bridge" class="go">Bridge</button>
         </div>

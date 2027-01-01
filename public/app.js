@@ -1,6 +1,6 @@
 // Dashboard logic. All untrusted strings (token names, labels, errors) go through textContent.
 const $ = (id) => document.getElementById(id);
-const state = { session: sessionStorage.getItem("session"), wallets: [], selected: new Set(), token: null, chains: [], chain: null, bridgeSources: [], sourceBalances: {} };
+const state = { session: sessionStorage.getItem("session"), wallets: [], selected: new Set(), token: null, chains: [], chain: null, bridge: null, bridgeSources: [], solanaWallets: [], sourceBalances: {} };
 
 function h(tag, props = {}, ...children) {
   const el = Object.assign(document.createElement(tag), props);
@@ -246,10 +246,11 @@ async function refreshWallets() {
   if (state.chain !== chain || state.token !== token) return; // stale: chain or token changed while loading
   state.wallets = wallets;
   renderWallets();
+  loadRecipients();
   loadSourceBalances(); // not awaited: slower chains must not hold up trading
 }
 
-// ---------- ETH waiting on the bridge's source chains (shown on Ink only) ----------
+// ---------- bridge: ETH on the other source chains (shown on Ink only) ----------
 const bridging = () => state.chain?.key === "ink";
 let sourceLoad = 0;
 /** Fills state.sourceBalances[source key] with { address: { native, max } }, or { error } if that chain can't be read. */
@@ -273,13 +274,54 @@ function sourceCell(key, wallets, tag = "td") {
   return h(tag, { className: `num src${sum("native") === 0n ? " zero" : ""}`, textContent: fmt(sum("native"), 18, 5), title: `${fmt(sum("max"), 18, 6)} ETH can be bridged` });
 }
 function renderBridgeInfo(pool, isSelection) {
-  const totals = state.bridgeSources.map(({ key, name }) => {
+  const scope = isSelection ? "selected" : "all shown";
+  if ($("bridge-source").value === "ink") {
+    $("bridge-info").textContent = `ETH on Ink (${scope}): ${fmt(pool.reduce((a, w) => a + BigInt(w.native), 0n), 18, 5)}`;
+    return;
+  }
+  const totals = pickedSources().map(({ key, name }) => {
     const rows = state.sourceBalances[key];
     if (rows?.error) return `${name}: could not read balances`;
     if (!rows || pool.some((w) => !rows[w.address])) return `${name}: loading…`;
     return `${name}: ${fmt(pool.reduce((a, w) => a + BigInt(rows[w.address].max), 0n), 18, 5)} ETH`;
   });
-  $("bridge-info").textContent = `Can be bridged (${isSelection ? "selected" : "all shown"}): ${totals.join(" · ")}`;
+  $("bridge-info").textContent = `Can be bridged (${scope}): ${totals.join(" · ")}`;
+}
+
+/** The chosen source chains; "all" is every chain that can bring ETH to Ink. */
+const pickedSources = () => state.bridge.sources.filter((s) => ($("bridge-source").value === "all" ? s.key !== "ink" : s.key === $("bridge-source").value));
+const bridgeDest = () => state.bridge.dests.find((d) => d.key === $("bridge-dest").value);
+/** Offer only the destinations the chosen source can reach. */
+function renderBridgeForm() {
+  const from = $("bridge-source").value;
+  const keep = $("bridge-dest").value;
+  const reach = state.bridge.routes.filter((r) => (from === "all" ? r.to === "ink" && r.from === "base" : r.from === from));
+  $("bridge-dest").replaceChildren(...reach.map((r) => h("option", { value: r.to, textContent: state.bridge.dests.find((d) => d.key === r.to).name })));
+  if (reach.some((r) => r.to === keep)) $("bridge-dest").value = keep;
+  const dest = bridgeDest();
+  const solana = dest.key === "solana";
+  $("bridge-recipient-field").hidden = !solana;
+  const via = reach.find((r) => r.to === dest.key).via;
+  $("bridge-lead").textContent = solana
+    ? `Each selected wallet sends ETH, and the Solana wallet you choose receives SOL.${via ? " This takes two transfers, through the same wallet on Base." : ""}`
+    : `Each selected wallet bridges ETH to its own address on ${dest.name}${dest.symbol === "ETH" ? "" : ` and receives ${dest.symbol}`}.`;
+}
+$("bridge-source").addEventListener("change", () => { renderBridgeForm(); renderWallets(); });
+$("bridge-dest").addEventListener("change", renderBridgeForm);
+
+async function loadRecipients() {
+  if (!bridging()) return;
+  const list = await api("/api/bridge/recipients").catch(() => null);
+  if (!list) return;
+  state.solanaWallets = list;
+  const select = $("bridge-recipient");
+  const keep = select.value;
+  // Never preselected: where the money goes is a choice to make.
+  select.replaceChildren(
+    h("option", { value: "", textContent: list.length ? "Choose…" : "No Solana wallets yet" }),
+    ...(list.length > 1 ? [h("option", { value: "pair", textContent: "One each, in list order" })] : []),
+    ...list.map((w) => h("option", { value: w.address, textContent: `${w.label} · ${short(w.address)}` })));
+  select.value = [...select.options].some((o) => o.value === keep) ? keep : "";
 }
 
 let lastPicked = null;
@@ -650,19 +692,48 @@ $("btn-move").addEventListener("click", (e) => busy(e.currentTarget, async () =>
 }));
 
 const BRIDGE_STATUS = {
-  success: "arrived on Ink",
+  success: "arrived",
+  partial: "finished, but not as quoted. Check the wallet on the destination chain",
   pending: "sent, not confirmed yet. Check the link before retrying",
-  refund: "Relay could not fill it and is refunding the wallet",
-  failure: "Relay reported a failure. Check the link before retrying",
-  reverted: "deposit reverted, nothing was bridged",
+  refund: "could not be filled and was refunded to the wallet",
+  failure: "the bridge reported a failure. Check the link before retrying",
+  reverted: "transaction reverted, nothing was bridged",
 };
+/** One transfer, written to Activity. Returns the result, or null if it did not fully arrive. */
+async function runLeg(from, to, body) {
+  const source = state.bridge.sources.find((s) => s.key === from);
+  const dest = state.bridge.dests.find((d) => d.key === to);
+  const title = `Bridge ${source.name} → ${dest.name}`;
+  const line = { who: labelOf(body.wallet), explorer: source.explorer };
+  try {
+    const r = await api("/api/bridge", { from, to, ...body });
+    const ok = r.status === "success";
+    const got = ok ? fmt(r.arrived, dest.decimals, 6) : `~${fmt(r.received, dest.decimals, 6)}`;
+    logEntry(title, [{ ...line, ok, hash: r.hash, msg: `${fmt(r.amountIn, 18, 6)} ETH → ${got} ${dest.symbol} (${r.bridge}) · ${BRIDGE_STATUS[r.status]}` }]);
+    return ok ? r : null;
+  } catch (err) {
+    logEntry(title, [{ ...line, ok: false, msg: err.message }]);
+    return null;
+  }
+}
+/** Exact decimal string of a wei amount. */
+const toEth = (wei) => `${BigInt(wei) / 10n ** 18n}.${(BigInt(wei) % 10n ** 18n).toString().padStart(18, "0")}`;
+
 $("btn-bridge").addEventListener("click", (e) => busy(e.currentTarget, async () => {
-  const picked = $("bridge-source").value;
-  const sources = state.bridgeSources.filter((s) => picked === "all" || s.key === picked);
+  const sources = pickedSources();
+  const dest = bridgeDest();
+  const { via } = state.bridge.routes.find((r) => r.from === sources[0].key && r.to === dest.key);
   const amount = $("bridge-amount").value.trim() || null;
   const wallets = selected();
   if (!wallets.length) throw new Error("Select the wallets to bridge");
   if ($("bridge-amount").validity.badInput || (amount !== null && !(Number(amount) > 0))) throw new Error("Enter a valid ETH amount, or leave it empty for all");
+  const recipients = {}; // Solana only; on EVM chains every wallet pays itself
+  if (dest.key === "solana") {
+    const to = $("bridge-recipient").value;
+    if (!to) throw new Error(state.solanaWallets.length ? "Choose the Solana wallet that receives" : "Switch to Solana and generate or import a wallet first");
+    if (to === "pair" && state.solanaWallets.length < wallets.length) throw new Error(`${wallets.length} wallets selected, but there are only ${state.solanaWallets.length} Solana wallets`);
+    wallets.forEach((w, i) => (recipients[w] = to === "pair" ? state.solanaWallets[i].address : to));
+  }
   // Read again rather than trusting the table. A wallet that can't cover its own gas is left out.
   const jobs = (await Promise.all(sources.map(async (source) =>
     (await api("/api/bridge/balances", { source: source.key, wallets })).filter((b) => BigInt(b.max) > 0n).map((b) => ({ ...b, source }))))).flat();
@@ -672,16 +743,21 @@ $("btn-bridge").addEventListener("click", (e) => busy(e.currentTarget, async () 
     const own = jobs.filter((j) => j.source === s);
     return `${s.name}: ${own.length} of ${wallets.length} wallets, up to ${fmt(own.reduce((a, j) => a + BigInt(j.max), 0n), 18, 5)} ETH`;
   }).join("; ");
-  if (!(await confirmDialog("Bridge to Ink", `${summary}. Bridge ${amount ? `${amount} ETH` : "everything except a little gas"} from each wallet${sources.length > 1 ? " on each chain" : ""} to its own address on Ink through Relay? They go one at a time; keep this tab open.`, "Bridge"))) return;
+  const solLabel = (a) => { const w = state.solanaWallets.find((x) => x.address === a); return `${w.label} (${short(a)})`; };
+  const where = dest.key !== "solana" ? `to its own address on ${dest.name}`
+    : $("bridge-recipient").value === "pair" ? `to Solana: ${jobs.map((j) => `${labelOf(j.address)} → ${solLabel(recipients[j.address])}`).join(", ")}`
+    : `to ${solLabel($("bridge-recipient").value)} on Solana`;
+  const twoStep = via ? " Each goes to the same wallet on Base first, then on to Solana. If the second transfer fails, the ETH stays on Base and you can finish with From: Base." : "";
+  if (!(await confirmDialog(`Bridge to ${dest.name}`, `${summary}. Bridge ${amount ? `${amount} ETH` : "everything except a little gas"} from each wallet${sources.length > 1 ? " on each chain" : ""} ${where}, through LI.FI?${twoStep} They go one at a time; keep this tab open.`, "Bridge"))) return;
   for (const { address, source } of jobs) {
-    const line = { who: labelOf(address), explorer: source.explorer };
-    try {
-      const r = await api("/api/bridge", { source: source.key, wallet: address, amount });
-      logEntry(`Bridge ${source.name} → Ink`, [{ ...line, ok: r.status === "success", hash: r.hash, msg: `${fmt(r.amountIn, 18, 6)} → ~${fmt(r.received, 18, 6)} ETH · ${BRIDGE_STATUS[r.status]}` }]);
-    } catch (err) {
-      logEntry(`Bridge ${source.name} → Ink`, [{ ...line, ok: false, msg: err.message }]);
-      if (!state.session) return; // vault was locked mid-run
+    const recipient = recipients[address] ?? null;
+    if (via) {
+      const first = await runLeg(source.key, via, { wallet: address, recipient: null, amount });
+      if (first) await runLeg(via, dest.key, { wallet: address, recipient, amount: toEth(first.arrived), upTo: true });
+    } else {
+      await runLeg(source.key, dest.key, { wallet: address, recipient, amount });
     }
+    if (!state.session) return; // vault was locked mid-run
   }
   await refreshWallets();
 }));
@@ -784,10 +860,15 @@ $("rpc-save").addEventListener("click", (e) => busy(e.currentTarget, async () =>
 
 // ---------- boot ----------
 async function boot() {
-  const { chains, bridgeSources } = await fetch("/api/status").then((r) => r.json());
+  const { chains, bridge } = await fetch("/api/status").then((r) => r.json());
   state.chains = chains;
-  state.bridgeSources = bridgeSources;
-  $("bridge-source").replaceChildren(h("option", { value: "all", textContent: `${bridgeSources.map((s) => s.name.replace(" Chain", "")).join(" + ")}` }), ...bridgeSources.map((s) => h("option", { value: s.key, textContent: s.name })));
+  state.bridge = bridge;
+  state.bridgeSources = bridge.sources.filter((s) => s.key !== "ink"); // Ink's own balance already has a column
+  $("bridge-source").replaceChildren(
+    h("option", { value: "ink", textContent: "Ink" }),
+    h("option", { value: "all", textContent: state.bridgeSources.map((s) => s.name.replace(" Chain", "")).join(" + ") }),
+    ...state.bridgeSources.map((s) => h("option", { value: s.key, textContent: s.name })));
+  renderBridgeForm();
   $("chain-select").replaceChildren(...chains.map((c) => h("option", { value: c.key, textContent: c.name })));
   setChain(localStorage.getItem("chain"));
   setInterval(refreshStatus, 10_000);

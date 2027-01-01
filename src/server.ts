@@ -9,7 +9,7 @@ import { getAddress, isAddress } from "viem";
 import { CHAINS, PORT } from "./config.js";
 import { chainStatus, discoverRoutes, getBalances, getCtx, getTokenInfo, setRpc } from "./chain.js";
 import { distribute, moveWallets, multiBuy, multiSell, sweep } from "./trade.js";
-import { SOURCES, bridgeToInk, getSource, sourceBalances } from "./bridge.js";
+import { bridge, bridgeInfo, getLeg, getSource, sourceBalances } from "./bridge.js";
 import { SOLANA, setSolanaRpc, solAddress, solanaBalances, solanaRpcUrl, solanaStatus, solanaToken } from "./solana.js";
 import { solanaBuy, solanaDistribute, solanaSell, solanaSweep } from "./solana-trade.js";
 import * as vault from "./vault.js";
@@ -86,7 +86,7 @@ app.get("/api/status", wrap(async (req) => ({
   vaultExists: vault.vaultExists(),
   unlocked: vault.isUnlocked(),
   chains: chainList,
-  bridgeSources: Object.entries(SOURCES).map(([key, s]) => ({ key, name: s.chain.name, explorer: s.explorer })),
+  bridge: bridgeInfo,
   chain: req.query.chain === undefined ? null : await statusOf(req.query.chain).catch((e) => ({ error: e?.shortMessage || e?.message || String(e) })),
 })));
 app.post("/api/vault/create", wrap((req) => {
@@ -216,10 +216,15 @@ app.post("/api/move", wrap((req) => moveWallets(getCtx(req.body.chain), {
 })));
 
 app.post("/api/bridge/balances", wrap((req) => sourceBalances(getSource(req.body.source), addrs(req.body.wallets).map((a) => getAddress(a)))));
-// One wallet per request: the dashboard goes through them in turn and shows each result as it lands.
-app.post("/api/bridge", wrap((req) => bridgeToInk(
-  getSource(req.body.source), addr(req.body.wallet, "wallet"), req.body.amount === null ? null : str(req.body.amount, "amount"),
-)));
+// Solana has its own wallets, so the dashboard asks which of them should receive. No balances: only labels are shown.
+app.get("/api/bridge/recipients", wrap(() => vault.listWallets("solana")));
+// One wallet and one transfer per request: the dashboard goes through them in turn and shows each result as it lands.
+app.post("/api/bridge", wrap((req) => bridge(getLeg(req.body.from, req.body.to), {
+  wallet: addr(req.body.wallet, "wallet"),
+  recipient: req.body.recipient == null ? null : str(req.body.recipient, "recipient"),
+  amount: req.body.amount === null ? null : str(req.body.amount, "amount"),
+  upTo: req.body.upTo === true,
+})));
 
 app.listen(PORT, "127.0.0.1", () => {
   console.log(`Murmur running at http://127.0.0.1:${PORT}`);
